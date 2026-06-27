@@ -1,0 +1,183 @@
+// Fridenli — Prisma Database Schema
+// PostgreSQL
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ────────────────────────────────────────────────────
+
+enum KycStatus {
+  NOT_STARTED
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum AccountStatus {
+  ACTIVE
+  BLOCKED
+  CLOSED
+}
+
+enum TransactionType {
+  TRANSFER
+  SEPA
+  CARD_PAYMENT
+  FEE
+  REFUND
+}
+
+enum TransactionDirection {
+  IN
+  OUT
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REVERSED
+}
+
+enum CardStatus {
+  ACTIVE
+  FROZEN
+  BLOCKED
+  EXPIRED
+}
+
+// ─── Models ───────────────────────────────────────────────────
+
+model User {
+  id            String    @id @default(uuid())
+  phone         String    @unique
+  email         String    @unique
+  passwordHash  String
+  firstName     String?
+  lastName      String?
+  dateOfBirth   DateTime?
+  address       String?
+  kycStatus     KycStatus @default(NOT_STARTED)
+  kycProviderId String?   // Onfido/Sumsub applicant ID
+  baasClientId  String?   // BaaS partner customer ID
+  language      String    @default("de") // de | ru | en
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  account       Account?
+  notifications Notification[]
+  supportMessages SupportMessage[]
+  devices       Device[]
+  refreshTokens RefreshToken[]
+}
+
+model Account {
+  id            String        @id @default(uuid())
+  userId        String        @unique
+  user          User          @relation(fields: [userId], references: [id])
+  iban          String        @unique
+  currency      String        @default("EUR")
+  status        AccountStatus @default(ACTIVE)
+  baasAccountId String        @unique // BaaS partner account ID
+
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  cards         Card[]
+  sentTx        Transaction[] @relation("SentTransactions")
+  receivedTx    Transaction[] @relation("ReceivedTransactions")
+}
+
+model Transaction {
+  id                String              @id @default(uuid())
+  fromAccountId     String?
+  fromAccount       Account?            @relation("SentTransactions", fields: [fromAccountId], references: [id])
+  toAccountId       String?
+  toAccount         Account?            @relation("ReceivedTransactions", fields: [toAccountId], references: [id])
+
+  amount            Float
+  currency          String              @default("EUR")
+  type              TransactionType
+  direction         TransactionDirection
+  status            TransactionStatus   @default(PENDING)
+  description       String?
+  counterpartyName  String?
+  counterpartyIban  String?
+  baasTransactionId String?             @unique
+
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+}
+
+model Card {
+  id            String     @id @default(uuid())
+  accountId     String
+  account       Account    @relation(fields: [accountId], references: [id])
+  maskedNumber  String     // e.g. "**** **** **** 4242"
+  expiryDate    String     // MM/YY
+  status        CardStatus @default(ACTIVE)
+  isVirtual     Boolean    @default(true)
+  network       String     @default("VISA") // VISA | MASTERCARD
+  baasCardId    String     @unique
+
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  type      String   // TRANSACTION | SECURITY | SYSTEM
+  title     String
+  body      String
+  isRead    Boolean  @default(false)
+  metadata  Json?
+
+  createdAt DateTime @default(now())
+}
+
+model SupportMessage {
+  id            String   @id @default(uuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id])
+  text          String
+  isFromSupport Boolean  @default(false)
+
+  createdAt     DateTime @default(now())
+}
+
+model Device {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  fcmToken  String   @unique
+  platform  String   // ios | android
+  updatedAt DateTime @updatedAt
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model OtpCode {
+  id        String   @id @default(uuid())
+  phone     String
+  code      String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([phone])
+}
